@@ -801,10 +801,19 @@ private fun LockPage(
                     exit = slideOutVertically(tween(160)) { it / 3 } + fadeOut(tween(160)),
                 ) {
                     last?.let { u ->
-                        ToastBar(u) {
-                            toast = null
-                            u.onUndo()
-                        }
+                        ToastBar(
+                            u,
+                            onUndo = {
+                                toast = null
+                                u.onUndo()
+                            },
+                            onClose = {
+                                if (toast === u) {
+                                    toast = null
+                                    u.onEnd()
+                                }
+                            },
+                        )
                     }
                 }
                 if (blocking) {

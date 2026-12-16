@@ -279,19 +279,19 @@ internal class Undo(
 )
 
 @Composable
-internal fun ToastBar(u: Undo, onUndo: () -> Unit) {
+internal fun ToastBar(u: Undo, onUndo: () -> Unit, onClose: () -> Unit) {
     val accent = LocalLockAccent.current
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 44.dp)
             .background(Lk.Toast, Pill)
-            .padding(start = 16.dp, end = 4.dp, top = if (u.sub.isNotEmpty()) 6.dp else 0.dp, bottom = if (u.sub.isNotEmpty()) 6.dp else 0.dp)
+            .padding(start = 16.dp, end = 2.dp, top = if (u.sub.isNotEmpty()) 6.dp else 0.dp, bottom = if (u.sub.isNotEmpty()) 6.dp else 0.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(end = 4.dp)) {
             Text(u.text, style = Lk.Body15, color = Lk.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (u.sub.isNotEmpty()) Text(u.sub, style = Lk.Caption, color = Lk.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -303,6 +303,10 @@ internal fun ToastBar(u: Undo, onUndo: () -> Unit) {
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) { Text("되돌리기", style = Lk.Body15, fontWeight = Lk.Strong, color = accent) }
+        // 닫기: 기다리지 않고 바로 확정. 10초 토스트가 목록 아래 줄을 가릴 때 치웁니다.
+        Press(onClose, Modifier.size(40.dp).semantics { contentDescription = "알림 닫기" }) {
+            Icon(Icons.Default.Close, contentDescription = null, tint = Lk.Muted, modifier = Modifier.size(18.dp))
+        }
     }
 }
 
