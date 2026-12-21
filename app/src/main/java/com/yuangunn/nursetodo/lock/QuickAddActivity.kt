@@ -82,7 +82,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -485,12 +484,7 @@ private fun LockPage(
     }
     val page = pages.getOrElse(pager.currentPage) { PAGE_TODO }
     // 근무 줄의 미체크·다음을 맞추려고 분이 바뀔 때마다
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(60_000 - value % 60_000 + 50)
-        }
-    }
+    val now by rememberNow()
 
     // 되돌리기 토스트. 새 토스트가 오면 앞의 동작은 확정. 화면 낭독기를 쓰면 읽을 시간만큼 더 둡니다.
     var toast by remember { mutableStateOf<Undo?>(null) }
