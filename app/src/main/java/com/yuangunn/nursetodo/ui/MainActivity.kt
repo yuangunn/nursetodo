@@ -34,6 +34,8 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -217,33 +219,37 @@ private fun Root(requestedTab: Int, onTabShown: () -> Unit) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            // 아래 탭 5칸: 표시 56×32 primaryContainer, 아이콘 22, 이름 13/18
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                listOf(
-                    Triple("오늘", rememberVectorPainter(Icons.Outlined.Home), 0),
-                    Triple("포켓북", painterResource(R.drawable.ic_memo), 1),
-                    Triple("캘린더", rememberVectorPainter(Icons.Outlined.DateRange), 2),
-                    Triple("계산기", painterResource(R.drawable.ic_calc), 3), // 기본 아이콘 묶음에 계산기가 없음
-                    Triple("설정", rememberVectorPainter(Icons.Outlined.Settings), 4),
-                ).forEach { (label, icon, index) ->
-                    val on = tab == index
-                    NavigationBarItem(
-                        selected = on,
-                        // 설정 탭은 누를 때마다 첫 화면부터(다른 탭에 다녀와도 하위 화면에 남아 있지 않게)
-                        onClick = {
-                            if (index == 4) settingsHome++
-                            tab = index
-                        },
-                        icon = { Icon(icon, null, modifier = Modifier.size(22.dp)) },
-                        label = { Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal) },
-                        colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    )
+            // 아래 탭 5칸: 표시 56×32 primaryContainer, 아이콘 22, 이름 13/18. 이름은 글꼴 배율 1.3 까지만 키운다 —
+            // 탭 폭이 정해져 있어 200% 에서 '포켓/북'처럼 낱말이 쪼개졌다(iOS 탭 바도 글자 크기에 한계를 둠).
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                    listOf(
+                        Triple("오늘", rememberVectorPainter(Icons.Outlined.Home), 0),
+                        Triple("포켓북", painterResource(R.drawable.ic_memo), 1),
+                        Triple("캘린더", rememberVectorPainter(Icons.Outlined.DateRange), 2),
+                        Triple("계산기", painterResource(R.drawable.ic_calc), 3), // 기본 아이콘 묶음에 계산기가 없음
+                        Triple("설정", rememberVectorPainter(Icons.Outlined.Settings), 4),
+                    ).forEach { (label, icon, index) ->
+                        val on = tab == index
+                        NavigationBarItem(
+                            selected = on,
+                            // 설정 탭은 누를 때마다 첫 화면부터(다른 탭에 다녀와도 하위 화면에 남아 있지 않게)
+                            onClick = {
+                                if (index == 4) settingsHome++
+                                tab = index
+                            },
+                            icon = { Icon(icon, null, modifier = Modifier.size(22.dp)) },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal) },
+                            colors = NavigationBarItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                    }
                 }
             }
         },

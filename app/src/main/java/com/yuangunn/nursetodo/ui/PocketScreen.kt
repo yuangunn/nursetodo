@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -67,6 +68,7 @@ import com.yuangunn.nursetodo.data.TaskStore
 import com.yuangunn.nursetodo.data.itemCount
 import com.yuangunn.nursetodo.data.parsePocket
 import com.yuangunn.nursetodo.data.splitPockets
+import com.yuangunn.nursetodo.lock.rememberDropSettle
 
 /**
  * 포켓북 탭: 잠금화면 포켓북 페이지에 보일 순서대로(손잡이를 끌어 옮김), 누르면 글 그대로 고치기.
@@ -99,6 +101,7 @@ fun PocketScreen() {
     var order by remember { mutableStateOf<List<Pocket>?>(null) }
     var dragId by remember { mutableStateOf<Long?>(null) }
     var dragY by remember { mutableFloatStateOf(0f) }
+    val settle = rememberDropSettle()
     val shown = order ?: pockets
     val listState = rememberLazyListState()
 
@@ -122,8 +125,8 @@ fun PocketScreen() {
                 Row(
                     Modifier
                         .animateItem(placementSpec = if (dragging) null else androidx.compose.animation.core.spring())
-                        .zIndex(if (dragging) 1f else 0f)
-                        .graphicsLayer { translationY = if (dragging) dragY else 0f }
+                        .zIndex(if (dragging || settle.moving(p.id)) 1f else 0f)
+                        .graphicsLayer { translationY = if (dragging) dragY else settle.offset(p.id) }
                         .background(MaterialTheme.colorScheme.background)
                         .fillMaxWidth()
                         .heightIn(min = 64.dp)
@@ -158,6 +161,7 @@ fun PocketScreen() {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     },
                                     onDragEnd = {
+                                        settle.drop(p.id, dragY)
                                         order?.let { list -> TaskStore.reorderPockets(list.map { it.id }) }
                                         order = null
                                         dragId = null
@@ -225,9 +229,11 @@ fun PocketScreen() {
                         .padding(16.dp),
                 ) {
                     Text("붙여 넣는 형식", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 4.dp))
+                    // 기호 칸 폭은 글꼴 배율만큼(큰 글씨에서 '# 이름'이 두 줄로 쪼개지지 않게)
+                    val codeScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
                     listOf("# 이름" to "포켓북 이름", "## 묶음" to "접고 펴는 묶음", "- 항목" to "체크 항목", "  - 항목" to "두 칸 들여 쓰면 하위 항목", "그냥 줄" to "설명 (체크 없음)").forEach { (code, what) ->
                         Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(code, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(72.dp))
+                            Text(code, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(72.dp * codeScale))
                             Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }

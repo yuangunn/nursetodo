@@ -8,6 +8,9 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.fillMaxHeight
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector2D
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -112,6 +115,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -124,7 +128,10 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
@@ -226,7 +233,7 @@ internal fun Badge(count: Int, modifier: Modifier = Modifier, inline: Boolean = 
 }
 
 /**
- * 체크 동그라미: 보이는 20, 누르는 칸 40×40. 체크하면 강조색으로 채우고 0.8 → 1.15 → 1 배로 튕깁니다.
+ * 체크 동그라미: 보이는 20, 누르는 칸 40×40(큰 글씨면 옆 글자 첫 줄만큼 높아짐). 누르면 [checkHaptic], 체크하면 강조색으로 채우고 0.8 → 1.15 → 1 배로 튕깁니다.
  * 동그라미를 눌러야만 체크됩니다(주머니 안 오작동 방지).
  */
 @Composable
@@ -243,11 +250,18 @@ internal fun CheckCircle(on: Boolean, ring: Color, label: String, onClick: () ->
         last = on
     }
     val fill by androidx.compose.animation.animateColorAsState(if (on) accent else Color.Transparent, tween(180), label = "fill")
+    val view = LocalView.current
+    // 칸 높이 = 옆 글자(15/20, 위아래 10) 첫 줄 높이: 큰 글씨에서도 동그라미가 첫 줄 가운데. 보통 크기에선 40.
+    val height = max(40.dp, with(LocalDensity.current) { Lk.Body15.lineHeight.toDp() } + 20.dp)
     Box(
         Modifier
-            .size(40.dp)
+            .width(40.dp)
+            .height(height)
             .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button) {
+                view.checkHaptic(!on)
+                onClick()
+            }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -634,6 +648,7 @@ internal fun ShortcutPanel(settings: Settings, onClose: () -> Unit) {
         var order by remember { mutableStateOf<List<Shortcut>?>(null) }
         var dragIndex by remember { mutableIntStateOf(-1) }
         var dragY by remember { mutableFloatStateOf(0f) }
+        val settle = rememberDropSettle()
         val rowPx = with(LocalDensity.current) { 48.dp.toPx() }
         (order ?: list).forEachIndexed { i, sc ->
             // 줄을 바로가기 id 로 묶어, 끄는 중 자리가 바뀌어도 같은 줄(손가락 처리 포함)이 따라 움직이게 합니다.
@@ -643,9 +658,9 @@ internal fun ShortcutPanel(settings: Settings, onClose: () -> Unit) {
                 val dragging = i == dragIndex
                 Row(
                     Modifier
-                        .zIndex(if (dragging) 1f else 0f)
-                        .graphicsLayer { translationY = if (dragging) dragY else 0f }
-                        .background(if (dragging) Lk.Toast else Color.Transparent)
+                        .zIndex(if (dragging || settle.moving(sc.id)) 1f else 0f)
+                        .graphicsLayer { translationY = if (dragging) dragY else settle.offset(sc.id) }
+                        .background(if (dragging || settle.moving(sc.id)) Lk.Toast else Color.Transparent)
                         .pointerInput(sc.id, list) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
@@ -669,6 +684,7 @@ internal fun ShortcutPanel(settings: Settings, onClose: () -> Unit) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 },
                                 onDragEnd = {
+                                    settle.drop(sc.id, dragY)
                                     order?.let { save(all.reorderItems(it)) }
                                     order = null
                                     dragIndex = -1
@@ -1218,6 +1234,16 @@ internal fun ShortcutGrid(
     var pressed by remember { mutableIntStateOf(-1) }
     val hit = { from: Int, p: Offset -> bounds.entries.firstOrNull { (k, r) -> k != from && r.contains(p) }?.key ?: -1 }
     val target = if (dragFrom < 0) -1 else hit(dragFrom, dragAt + dragOffset)
+    // 놓은 뒤: 바꾼 두 칸이 있던 자리에서 새 자리로 미끄러져 들어감(칸 번호마다 남은 거리)
+    val scope = rememberCoroutineScope()
+    val settle = remember { mutableStateMapOf<Int, Animatable<Offset, AnimationVector2D>>() }
+    val settleFrom = { k: Int, from: Offset ->
+        val a = Animatable(from, Offset.VectorConverter).also { settle[k] = it }
+        scope.launch {
+            a.animateTo(Offset.Zero, spring(stiffness = Spring.StiffnessMediumLow))
+            if (settle[k] === a) settle.remove(k)
+        }
+    }
     LaunchedEffect(target) { if (target >= 0) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     val slop = LocalViewConfiguration.current.touchSlop
 
@@ -1255,12 +1281,19 @@ internal fun ShortcutGrid(
                     change.consume()
                 }
                 val to = hit(i, dragAt + dragOffset)
+                val offset = dragOffset
                 dragFrom = -1
                 dragOffset = Offset.Zero
                 when {
                     !released -> Unit
                     !moved -> edit()
-                    to >= 0 -> move(i, to)
+                    to >= 0 -> {
+                        val a = bounds[i]?.topLeft ?: Offset.Zero
+                        val b = bounds[to]?.topLeft ?: Offset.Zero
+                        settleFrom(to, a + offset - b) // 끈 것: 놓은 자리에서
+                        settleFrom(i, b - a) // 밀려난 것: 원래 칸에서
+                        move(i, to)
+                    }
                 }
             }
         }
@@ -1278,7 +1311,7 @@ internal fun ShortcutGrid(
     val place = { i: Int ->
         Modifier
             .onGloballyPositioned { if (dragFrom < 0) bounds[i] = it.boundsInRoot() }
-            .zIndex(if (i == dragFrom) 1f else 0f)
+            .zIndex(if (i == dragFrom || i in settle) 1f else 0f)
             .graphicsLayer {
                 val s = when (i) {
                     dragFrom -> 1.08f
@@ -1287,10 +1320,9 @@ internal fun ShortcutGrid(
                 }
                 scaleX = s
                 scaleY = s
-                if (i == dragFrom) {
-                    translationX = dragOffset.x
-                    translationY = dragOffset.y
-                }
+                val t = if (i == dragFrom) dragOffset else settle[i]?.value ?: Offset.Zero
+                translationX = t.x
+                translationY = t.y
             }
     }
     val edge = { i: Int -> if (i == target) BorderStroke(2.dp, accent) else Lk.Edge }
@@ -1464,7 +1496,7 @@ internal fun AlarmSheet(onStart: (Long, String) -> Unit, onCancel: () -> Unit, o
             contentAlignment = Alignment.CenterStart,
         ) {
             val half = (maxWidth - 4.dp) / 2
-            val x by animateDpAsState(if (atClock) half + 4.dp else 0.dp, spring(dampingRatio = 0.7f, stiffness = 500f), label = "seg")
+            val x by animateDpAsState(if (atClock) half + 4.dp else 0.dp, spring(stiffness = 500f), label = "seg")
             Box(
                 Modifier
                     .offset(x = x)

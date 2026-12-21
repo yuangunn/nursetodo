@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,6 +64,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.yuangunn.nursetodo.lock.checkHaptic
 
 /**
  * 앱 화면 공용 부품. 화면 좌우 여백 16, 컨트롤 48, 한 줄 48 · 두 줄 64. 모서리는 네 가지만:
@@ -413,11 +415,15 @@ fun PickSheet(
 /** 앱 목록의 체크 동그라미: 누르는 칸 44, 보이는 20(테두리 2 onSurfaceVariant / primary 채움 + 체크 14). */
 @Composable
 fun AppCheck(on: Boolean, label: String, onClick: () -> Unit) {
+    val view = LocalView.current
     Box(
         Modifier
             .size(44.dp)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button) {
+                view.checkHaptic(!on)
+                onClick()
+            }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {

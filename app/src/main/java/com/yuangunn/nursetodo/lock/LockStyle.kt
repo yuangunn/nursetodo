@@ -1,12 +1,18 @@
 package com.yuangunn.nursetodo.lock
 
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import android.view.View
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,20 +22,24 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -42,7 +52,10 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * 잠금화면 위 할 일 화면의 디자인 값. 배경화면 위 어두운 그라데이션에 흰 글자, 글자는 48/56 · 20/28 · 15/20 · 13/18 네 단계,
@@ -80,7 +93,7 @@ internal object Lk {
     )
 
     private val phrase = LineBreak.Paragraph.copy(wordBreak = LineBreak.WordBreak.Phrase)
-    val Display = TextStyle(fontSize = 48.sp, lineHeight = 56.sp, fontFeatureSettings = "tnum")
+    val Display = TextStyle(fontSize = 48.sp, lineHeight = 56.sp, letterSpacing = (-0.02).em, fontFeatureSettings = "tnum")
     val Title = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, lineBreak = phrase)
     val Body15 = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, lineBreak = phrase)
     val Caption = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, lineBreak = phrase)
@@ -165,6 +178,47 @@ internal fun Press(
         content = content,
     )
 }
+
+/**
+ * 끌어서 순서를 바꾸다 놓으면, 손가락이 놓은 자리에서 제 칸까지 남은 거리를 스프링으로 줄입니다(뚝 떨어지지 않게).
+ * 끄는 동안은 끄는 값을 그대로 쓰고, 놓을 때 [drop] → 그 줄은 [offset]만큼 그리고 [moving] 동안 위에 둡니다.
+ */
+@Stable
+internal class DropSettle(private val scope: CoroutineScope) {
+    private var key by mutableStateOf<Any?>(null)
+    private val y = Animatable(0f)
+
+    fun drop(key: Any, from: Float) {
+        this.key = key
+        scope.launch {
+            y.snapTo(from)
+            y.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+        }
+    }
+
+    /** 그리는 단계(graphicsLayer)에서 읽습니다. */
+    fun offset(key: Any): Float = if (key == this.key) y.value else 0f
+
+    fun moving(key: Any): Boolean = key == this.key && y.isRunning
+}
+
+@Composable
+internal fun rememberDropSettle(): DropSettle {
+    val scope = rememberCoroutineScope()
+    return remember { DropSettle(scope) }
+}
+
+/**
+ * 체크 진동: 34+ 는 체크박스용 TOGGLE_ON·OFF, 그 아래는 가벼운 똑딱. 체크 동그라미([CheckCircle]·앱 `AppCheck`)가 부르므로
+ * 어느 목록에서 체크해도 같은 진동. 폰의 '터치 진동'이 꺼져 있으면 울리지 않습니다.
+ */
+internal fun View.checkHaptic(on: Boolean) = performHapticFeedback(
+    when {
+        Build.VERSION.SDK_INT < 34 -> HapticFeedbackConstants.CLOCK_TICK
+        on -> HapticFeedbackConstants.TOGGLE_ON
+        else -> HapticFeedbackConstants.TOGGLE_OFF
+    },
+)
 
 /** 작은 버튼: 보이는 높이 32(알약), 누르는 칸 40. */
 @Composable
