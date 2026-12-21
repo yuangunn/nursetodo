@@ -17,7 +17,8 @@ import com.yuangunn.nursetodo.data.Settings
 
 /** 강조색 이름 (순서는 [Settings.accent]). 테마마다 명도만 맞춘 값이 [AccentLight]·[AccentDark] 입니다. */
 val AccentNames = listOf("시그니처 블루", "코랄", "그린", "퍼플", "오렌지", "인디고", "핑크", "그레이")
-val AccentLight = listOf(0xFF0054D1, 0xFFE02900, 0xFF23863C, 0xFFA843DB, 0xFFA66500, 0xFF5E5CE6, 0xFFE9002F, 0xFF74747A).map(::Color)
+/** 라이트 값: 흰 바탕뿐 아니라 회색 칸(#F2F2F7, 설정 바탕·계산기 결과)에서도 글자 4.5:1 이상(`ThemeContrastTest`). */
+val AccentLight = listOf(0xFF0054D1, 0xFFD42700, 0xFF217D38, 0xFF9F3FCF, 0xFF9D5F00, 0xFF5E5CE6, 0xFFDC002C, 0xFF6D6D73).map(::Color)
 
 /** 어두운 바탕(다크 테마·잠금화면) 값. */
 val AccentDark = listOf(0xFF6EA8FF, 0xFFFF6B4A, 0xFF34C759, 0xFFC27BE5, 0xFFFF9F0A, 0xFF908FED, 0xFFFF6080, 0xFF97979C).map(::Color)
@@ -73,7 +74,11 @@ fun NurseTodoTheme(settings: Settings, content: @Composable () -> Unit) {
             onPrimary = if (i == 0) Color(0xFF001B3D) else Color(0xFF0A0A0A),
             primaryContainer = if (i == 0) Color(0xFF1D3357) else lerp(Color(0xFF1C1C1E), accent, 0.3f),
             onPrimaryContainer = if (i == 0) Color(0xFFD6E3FF) else lerp(Color.White, accent, 0.2f),
-            inversePrimary = accent,
+            // 스낵바: 잠금화면 토스트(Lk.Toast)와 같은 #2C2C2E 에 어두운 바탕용 강조색. M3 기본 inverseSurface 는
+            // 라이트 #322F35 · 다크 #E6E0E9 라 테마 강조색을 그대로 쓰면 '되돌리기'가 1.6~2.9:1 이었다.
+            inverseSurface = Color(0xFF2C2C2E),
+            inverseOnSurface = Color.White,
+            inversePrimary = AccentDark[i],
             secondaryContainer = if (i == 0) Color(0xFF1D3357) else lerp(Color(0xFF1C1C1E), accent, 0.3f),
             onSecondaryContainer = if (i == 0) Color(0xFFD6E3FF) else Color.White,
             background = Color.Black,
@@ -98,7 +103,11 @@ fun NurseTodoTheme(settings: Settings, content: @Composable () -> Unit) {
             onPrimary = Color.White,
             primaryContainer = if (i == 0) Color(0xFFDCE6F9) else lerp(Color.White, accent, 0.16f),
             onPrimaryContainer = if (i == 0) Color(0xFF002E73) else lerp(Color.Black, accent, 0.6f),
-            inversePrimary = accent, // 스낵바 '되돌리기' 색
+            // 스낵바: 잠금화면 토스트(Lk.Toast)와 같은 #2C2C2E 에 어두운 바탕용 강조색. M3 기본 inverseSurface 는
+            // 라이트 #322F35 · 다크 #E6E0E9 라 테마 강조색을 그대로 쓰면 '되돌리기'가 1.6~2.9:1 이었다.
+            inverseSurface = Color(0xFF2C2C2E),
+            inverseOnSurface = Color.White,
+            inversePrimary = AccentDark[i],
             secondaryContainer = if (i == 0) Color(0xFFDCE6F9) else lerp(Color.White, accent, 0.16f),
             onSecondaryContainer = if (i == 0) Color(0xFF002E73) else Color(0xFF1C1C1E),
             background = Color.White,

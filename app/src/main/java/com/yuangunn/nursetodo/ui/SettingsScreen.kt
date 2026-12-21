@@ -140,6 +140,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import kotlin.math.roundToInt
+import com.yuangunn.nursetodo.lock.rememberDropSettle
 
 private val PageNames = listOf("할 일", "근무", "포켓북")
 
@@ -865,6 +866,7 @@ private fun ShortcutSettings(s: Settings, onShape: () -> Unit) {
     var order by remember { mutableStateOf<List<Shortcut>?>(null) }
     var dragIndex by remember { mutableStateOf(-1) }
     var dragY by remember { mutableFloatStateOf(0f) }
+    val settle = rememberDropSettle()
     val rowPx = with(LocalDensity.current) { 48.dp.toPx() }
     // 칸 목록(빈 칸 포함)과 그중 바로가기. 끌어 순서를 바꾸면 빈 칸 자리는 그대로 두고 바로가기 차례만 바뀜
     val all = s.shortcuts
@@ -878,8 +880,8 @@ private fun ShortcutSettings(s: Settings, onShape: () -> Unit) {
             val dragging = i == dragIndex
             Box(
                 Modifier
-                    .zIndex(if (dragging) 1f else 0f)
-                    .graphicsLayer { translationY = if (dragging) dragY else 0f }
+                    .zIndex(if (dragging || settle.moving(sc.id)) 1f else 0f)
+                    .graphicsLayer { translationY = if (dragging) dragY else settle.offset(sc.id) }
                     .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                     .pointerInput(sc.id, s.shortcuts) {
                         detectDragGesturesAfterLongPress(
@@ -904,6 +906,7 @@ private fun ShortcutSettings(s: Settings, onShape: () -> Unit) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             },
                             onDragEnd = {
+                                settle.drop(sc.id, dragY)
                                 order?.let { save(all.reorderItems(it)) }
                                 order = null
                                 dragIndex = -1

@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -245,12 +246,13 @@ private fun NumField(
     onChange: (String) -> Unit,
 ) {
     val focus = LocalFocusManager.current
+    val k = textScale()
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         enabled = enabled,
         label = if (label.isNotEmpty()) ({ Text(label) }) else null,
-        suffix = { Text(unit, modifier = Modifier.width(if (trailing != null) 24.dp else 32.dp)) },
+        suffix = { Text(unit, modifier = Modifier.width((if (trailing != null) 24.dp else 32.dp) * k)) },
         trailingIcon = trailing,
         singleLine = true,
         shape = MaterialTheme.shapes.small,
@@ -261,16 +263,21 @@ private fun NumField(
     )
 }
 
-/** 칸 안 오른쪽 두 갈래(폭 104, 보이는 32·누르는 40, 고른 것은 container). */
+/** 큰 글씨에서 실제로 커진 비율(1 이상): 칸 안 단위·고르기의 고정 폭을 늘린다 — 200% 에서 'cc' 가 세로로 쪼개지고 '포함·제외'가 잘렸다. */
+@Composable
+private fun textScale(): Float = with(LocalDensity.current) { 16.sp.toDp() / 16.dp }.coerceAtLeast(1f)
+
+/** 칸 안 오른쪽 두 갈래(폭 104, 보이는 32·누르는 40, 고른 것은 container, 큰 글씨면 [textScale] 배). */
 @Composable
 private fun InFieldChoice(options: List<String>, chosen: Int, onChoose: (Int) -> Unit) {
-    Row(Modifier.width(104.dp).padding(end = 4.dp)) {
+    val k = textScale()
+    Row(Modifier.width(104.dp * k).padding(end = 4.dp)) {
         options.forEachIndexed { i, o ->
             val on = i == chosen
             Box(
                 Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(40.dp * k)
                     .padding(4.dp)
                     .clip(RoundedCornerShape(50))
                     .background(if (on) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent),

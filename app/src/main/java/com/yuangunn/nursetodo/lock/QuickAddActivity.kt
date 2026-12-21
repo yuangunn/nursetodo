@@ -20,7 +20,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -35,7 +36,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -158,6 +158,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import android.widget.Toast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.layout.onSizeChanged
 
 /**
  * 잠금화면 위에 바로 뜨는 할 일 화면 (showWhenLocked). 배경화면 위 어두운 그라데이션에 위에서 아래로
@@ -199,6 +203,7 @@ class QuickAddActivity : ComponentActivity() {
                     LockPage(
                         adding,
                         dutyRequest = dutyRequest.intValue,
+                        unlockBack = focusBack.intValue,
                         onUnlock = { unlockThen {} },
                         onOpen = ::openApp,
                         onOpenNoti = ::openNoti,
@@ -212,6 +217,9 @@ class QuickAddActivity : ComponentActivity() {
 
     /** 근무 루틴 알림으로 열면 근무 페이지로 넘기고, 꺼진 화면이면 잠깐 켭니다(꺼짐 시간이 지나면 다시 꺼짐). */
     private val dutyRequest = mutableIntStateOf(0)
+
+    // 창 초점이 돌아오거나 잠금 해제가 취소될 때마다 늘어남: 위로 올려 보낸 화면을 제자리로(PIN 창에서 뒤로)
+    private val focusBack = mutableIntStateOf(0)
 
     private fun handleDuty(intent: Intent) {
         if (!intent.getBooleanExtra(EXTRA_DUTY, false)) return
@@ -227,7 +235,10 @@ class QuickAddActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideNavigationBar()
+        if (hasFocus) {
+            hideNavigationBar()
+            focusBack.intValue++
+        }
     }
 
     /**
@@ -291,6 +302,14 @@ class QuickAddActivity : ComponentActivity() {
             this,
             object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() = go()
+
+                override fun onDismissCancelled() {
+                    focusBack.intValue++
+                }
+
+                override fun onDismissError() {
+                    focusBack.intValue++
+                }
             },
         )
     }
@@ -316,8 +335,17 @@ private const val PAGE_POCKET = 2
 /** 근무 항목은 시각이 지나고 이만큼 지나도록 안 하면 미체크(빨강). 그 전에는 '다음'처럼 진하게. ponytail: 임시값, 기관 투약 지침으로 확인할 것 */
 internal const val GRACE_MS = 30 * 60_000L
 
-/** 이만큼 위로 밀고 떼면 잠금 해제 */
+/** 이만큼 위로 밀고 떼면 잠금 해제(떼는 빠르기로 더 갈 거리 [project] 포함) */
 private val UNLOCK_DRAG = 120.dp
+
+/** 위로 밀다 뗀 화면이 제자리로 오거나 마저 올라가는 스프링: 손을 뗀 빠르기가 있어 조금만 튕김(0.8). */
+private val LIFT = spring<Float>(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
+
+/**
+ * 떼는 빠르기(px/s)로 손가락이 더 갔을 거리: 스크롤이 멈추는 것과 같은 감속(0.998).
+ * 애플 Designing Fluid Interfaces 예제의 식. 이 거리를 더한 자리가 기준을 넘으면 풉니다.
+ */
+internal fun project(velocity: Float, deceleration: Float = 0.998f) = velocity / 1000f * deceleration / (1f - deceleration)
 
 private enum class Panel { NONE, NOTIS, ALARMS, HANDOFF, SHORTCUTS, ADD_SHORTCUT, DONE }
 
@@ -325,6 +353,7 @@ private enum class Panel { NONE, NOTIS, ALARMS, HANDOFF, SHORTCUTS, ADD_SHORTCUT
 private fun LockPage(
     startAdding: Boolean,
     dutyRequest: Int,
+    unlockBack: Int,
     onUnlock: () -> Unit,
     onOpen: (Intent) -> Unit,
     onOpenNoti: (Noti) -> Unit,
@@ -429,14 +458,16 @@ private fun LockPage(
             else -> Shortcuts.launchIntent(sc)?.let(onOpen)
         }
     }
-    var drag by remember { mutableFloatStateOf(0f) }
+    // 위로 미는 만큼 화면이 손가락과 같이 올라가며 흐려집니다. 떼는 순간의 빠르기로 멈출 자리를 셈해(짧게 튕겨 올려도 풀림)
+    // 넘으면 그 빠르기 그대로 마저 올라가고, 못 미치면 그 빠르기를 이어받아 제자리로 내려옵니다.
+    // 움직이는 중에 다시 잡으면 그 자리에서 이어 끕니다. PIN 창에서 돌아오면(창 초점이 돌아옴) 제자리로.
+    // 끄는 동안은 값(dragY)을 바로 바꾸고, 뗀 뒤에만 스프링(lift)으로 — 뗄 때 마지막 움직임이 빠지지 않게.
+    val lift = remember { Animatable(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
-    // 위로 미는 만큼 화면이 따라 올라가고 흐려집니다. 손을 떼면 제자리로.
-    val lift by animateFloatAsState(
-        if (dragging) drag.coerceAtMost(0f) else 0f,
-        if (dragging) snap() else spring(dampingRatio = 0.8f, stiffness = 400f),
-        label = "lift",
-    )
+    LaunchedEffect(unlockBack) { if (!dragging) lift.animateTo(0f, LIFT) }
+    var height by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
     // 화면 잠금이 '없음'이거나 얼굴·지문으로 이미 풀렸으면 풀 잠금이 없습니다.
     val locked = remember { context.getSystemService(KeyguardManager::class.java).isKeyguardLocked }
     // '할 일'(직접 적은 일), 교대 프리셋이면 '근무'(프리셋에서 온 일), 포켓북이 있으면 '포켓북'을 좌우로 넘겨 봅니다.
@@ -593,21 +624,26 @@ private fun LockPage(
         Modifier
             .fillMaxSize()
             .background(Lk.Scrim)
-            .pointerInput(Unit) {
-                // 위로 밀면 잠금 해제
-                detectVerticalDragGestures(
-                    onDragStart = { dragging = true },
-                    onDragEnd = {
-                        if (drag < -UNLOCK_DRAG.toPx()) onUnlock()
-                        drag = 0f
-                        dragging = false
-                    },
-                    onDragCancel = {
-                        drag = 0f
-                        dragging = false
-                    },
-                ) { _, dy -> drag += dy }
-            }
+            .onSizeChanged { height = it.height }
+            // 위로 밀면 잠금 해제
+            .draggable(
+                // 첫 움직임이 onDragStarted 보다 먼저 와서, 시작은 여기서(움직이던 중이면 그 자리부터)
+                rememberDraggableState { dy ->
+                    if (!dragging) {
+                        dragY = lift.value
+                        dragging = true
+                    }
+                    dragY = (dragY + dy).coerceAtMost(0f)
+                },
+                Orientation.Vertical,
+                onDragStopped = { v ->
+                    lift.snapTo(dragY)
+                    dragging = false
+                    val open = dragY + project(v) < -with(density) { UNLOCK_DRAG.toPx() }
+                    if (open) onUnlock()
+                    lift.animateTo(if (open) -height.toFloat() else 0f, LIFT, v)
+                },
+            )
             .systemBarsPadding()
             .imePadding(),
     ) {
@@ -615,8 +651,9 @@ private fun LockPage(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationY = lift * 0.5f
-                    alpha = 1f - (-lift / UNLOCK_DRAG.toPx()).coerceIn(0f, 1f) * 0.5f
+                    val y = if (dragging) dragY else lift.value
+                    translationY = y
+                    alpha = 1f - (-y / (UNLOCK_DRAG.toPx() * 2)).coerceIn(0f, 1f)
                 }
                 .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -797,7 +834,7 @@ private fun LockPage(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .padding(8.dp),
-                    enter = slideInVertically(spring(dampingRatio = 0.7f, stiffness = 500f)) { it / 3 } + scaleIn(initialScale = 0.96f) + fadeIn(),
+                    enter = slideInVertically(spring(stiffness = 500f)) { it / 3 } + scaleIn(initialScale = 0.96f) + fadeIn(),
                     exit = slideOutVertically(tween(160)) { it / 3 } + fadeOut(tween(160)),
                 ) {
                     last?.let { u ->
@@ -1093,7 +1130,6 @@ private fun TodoRow(
         verticalAlignment = Alignment.Top,
     ) {
         CheckCircle(on, Lk.Body, (if (on) "체크 풀기: " else "완료: ") + task.title, onClick = {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onToggle()
         }, enabled = !editing)
         if (editing) {
@@ -1495,7 +1531,6 @@ private fun DutyRow(
                         else -> ""
                     } + (doneAt?.let { ", $it 체크" } ?: ""),
                 onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onToggled()
                     TaskStore.toggle(task.id, task.doneOn ?: today)
                 },
@@ -1591,7 +1626,6 @@ private fun DutyRow(
                 // 하위 줄은 근무 내용 칸에 맞춰(동그라미 104), 시각·체크 시각은 따로 두지 않습니다.
                 Row(Modifier.fillMaxWidth().padding(start = 94.dp, end = 16.dp), verticalAlignment = Alignment.Top) {
                     CheckCircle(sOn, Lk.Body, (if (sOn) "체크 풀기: " else "완료: ") + "$sub ($time $text)".replace("( ", "("), onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onToggled()
                         TaskStore.toggleSub(task.id, i, task.doneOn ?: today)
                     })

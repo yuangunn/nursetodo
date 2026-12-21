@@ -75,6 +75,7 @@ import com.yuangunn.nursetodo.data.Day
 import com.yuangunn.nursetodo.data.Fmt
 import com.yuangunn.nursetodo.data.Task
 import com.yuangunn.nursetodo.data.TaskStore
+import com.yuangunn.nursetodo.lock.rememberDropSettle
 
 /**
  * 하루치 할 일 목록. 길게 눌러 끌면 순서 변경, 왼쪽으로 밀면 삭제, 제목을 누르면 편집.
@@ -96,6 +97,7 @@ fun TaskList(
     var dragList by remember { mutableStateOf<List<Task>?>(null) }
     var draggingId by remember { mutableStateOf<Long?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
+    val settle = rememberDropSettle()
     var showDone by rememberSaveable { mutableStateOf(false) }
     val done = tasks.filter { it.isDone(day) }
     val shown = dragList ?: tasks.filterNot { it.isDone(day) }
@@ -120,6 +122,7 @@ fun TaskList(
     }
 
     fun endDrag() {
+        draggingId?.let { settle.drop(it, dragOffset) }
         dragList?.let { list -> TaskStore.reorder(list.map { it.id }) }
         dragList = null
         draggingId = null
@@ -143,8 +146,8 @@ fun TaskList(
             Box(
                 Modifier
                     .animateItem(placementSpec = if (dragging) null else spring())
-                    .zIndex(if (dragging) 1f else 0f)
-                    .graphicsLayer { translationY = if (dragging) dragOffset else 0f }
+                    .zIndex(if (dragging || settle.moving(task.id)) 1f else 0f)
+                    .graphicsLayer { translationY = if (dragging) dragOffset else settle.offset(task.id) }
                     .then(if (dragging) Modifier.shadow(8.dp) else Modifier)
                     .pointerInput(task.id, day) {
                         detectDragGesturesAfterLongPress(
@@ -250,7 +253,6 @@ private fun SwipeRow(task: Task, day: Long, onEdit: (Task) -> Unit, onDelete: (T
 /** 할 일 한 줄(최소 48): 동그라미(누르는 칸 44) · 제목 15/20 · 아래 작은 줄(루틴·밀림·끝낸 시각). 누르면 편집. */
 @Composable
 fun TaskRow(task: Task, day: Long, onEdit: (Task) -> Unit) {
-    val haptics = LocalHapticFeedback.current
     val done = task.isDone(day)
     val today = Day.today()
     Surface(color = MaterialTheme.colorScheme.background) {
@@ -263,7 +265,6 @@ fun TaskRow(task: Task, day: Long, onEdit: (Task) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AppCheck(done, (if (done) "체크 풀기: " else "완료: ") + task.title) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 TaskStore.toggle(task.id, day)
             }
             Column(
