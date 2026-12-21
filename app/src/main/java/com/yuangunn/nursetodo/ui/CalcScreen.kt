@@ -33,7 +33,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,7 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yuangunn.nursetodo.data.Infusion
 import com.yuangunn.nursetodo.data.TaskStore
 import com.yuangunn.nursetodo.lock.Alarms
-import kotlinx.coroutines.delay
+import com.yuangunn.nursetodo.lock.rememberNow
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -113,12 +112,7 @@ private fun InfusionCalc(clear: Int) {
     val incomplete = listOf(base, chemo).any { it.isBlank() } || (hours.isBlank() && minutes.isBlank()) || (withPriming && priming.isBlank())
     // 값을 고치면 맞춘 알람 표시는 지웁니다(알람 자체는 그대로).
     LaunchedEffect(base, chemo, priming, withPriming, hours, minutes) { alarmAt = null }
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(60_000 - value % 60_000 + 50)
-        }
-    }
+    val now by rememberNow()
     val dark = s.isDark()
     val rate = result as? Infusion.Rate
     val over = rate != null && rate.ccPerHr.toDouble() > s.rateLimit

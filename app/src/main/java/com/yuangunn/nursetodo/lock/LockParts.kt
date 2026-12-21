@@ -58,6 +58,15 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -186,15 +195,38 @@ internal fun Modifier.enterFrom(dy: Dp): Modifier {
     }
 }
 
+/**
+ * 지금 시각(ms). 상태 표시줄 시계처럼 시스템이 매분 보내는 TIME_TICK 과 시각·시간대 변경 방송에 맞춰, 그리고 화면이 다시 보일 때 새로 읽습니다.
+ * `delay` 로 다음 분을 기다리면 안 됩니다: 안드로이드의 delay 는 uptime 기준이라 폰이 깊이 잠든 동안 멈춰서, 화면을 켜면 잠들기 전 시각이 최대 1분 남습니다.
+ */
+@Composable
+internal fun rememberNow(): State<Long> {
+    val context = LocalContext.current
+    val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    DisposableEffect(context) {
+        val tick = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { now.longValue = System.currentTimeMillis() }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(context, tick, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(tick) }
+    }
+    LifecycleStartEffect(Unit) {
+        now.longValue = System.currentTimeMillis()
+        onStopOrDispose {}
+    }
+    return now
+}
+
 /** 시계(24시간제)와 날짜를 한 줄에, 글자 밑선을 맞춰서. */
 @Composable
 internal fun ClockRow() {
-    val now by produceState(LocalDateTime.now()) {
-        while (true) {
-            value = LocalDateTime.now()
-            kotlinx.coroutines.delay(60_000L - value.second * 1_000L - value.nano / 1_000_000L)
-        }
-    }
+    val ms by rememberNow()
+    val now = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault())
     Row(Modifier.height(56.dp), verticalAlignment = Alignment.Bottom) {
         Text(now.format(DateTimeFormatter.ofPattern("HH:mm")), style = Lk.Display, color = Lk.Text, modifier = Modifier.alignByBaseline())
         Spacer(Modifier.width(12.dp))
