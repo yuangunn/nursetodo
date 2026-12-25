@@ -15,6 +15,26 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      # Robolectric 이 테스트 중에 Maven Central 에서 직접 받는 안드로이드 jar(약 190MB). setup-gradle 은 ~/.m2 를 캐시하지 않음.
+      # Robolectric 버전이나 테스트의 @Config(sdk) 를 바꾸면 키와 아래 v 도 같이 바꿈
+      - uses: actions/cache@v6
+        id: robolectric
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.14.1-sdk35
+      # Robolectric 은 받기에 실패해도 다시 시도하지 않아, 캐시가 없으면 여기서 재시도하며 받아 둠. 뒤 주소는 구글의 Maven Central 미러
+      - name: Fetch Robolectric jar
+        if: steps.robolectric.outputs.cache-hit != 'true'
+        run: |
+          v=15-robolectric-12650502-i7
+          dir=org/robolectric/android-all-instrumented/$v
+          f=android-all-instrumented-$v
+          mkdir -p ~/.m2/repository/$dir
+          cd ~/.m2/repository/$dir
+          for repo in https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+            curl -fsS --fail-early --retry 5 --retry-all-errors --connect-timeout 20 --remote-name-all "$repo/$dir/$f".{pom,pom.sha512,jar,jar.sha512} && break
+          done
+          for e in pom jar; do echo "$(cat $f.$e.sha512)  $f.$e" | shasum -a 512 -c; done
       # 알림판은 매니페스트에 알림 읽기 서비스 하나만 더함. lintNotiDebug 는 main 매니페스트의
       # foregroundServiceType 을 못 보고 ForegroundServiceType 오류를 내서(병합된 APK 에는 있음) 기본판만 검사
       - name: Test & build

@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -59,6 +61,8 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // 기본 형식은 예외 이름과 줄 번호만 남김. 메시지(내려받기 오류면 HTTP 번호와 주소)까지 로그에 남김
+        unitTests.all { it.testLogging.exceptionFormat = TestExceptionFormat.FULL }
     }
 }
 
